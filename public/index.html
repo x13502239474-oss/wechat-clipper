@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>公众号转文档</title>
+<meta name="theme-color" content="#faf8f3">
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon.svg">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main id="app">
+  <section id="home">
+    <header class="top no-print">
+      <h1>公众号转文档</h1>
+      <p class="sub">粘贴文章链接，保存为本地 Markdown 与图片</p>
+      <form id="clipForm" class="clip">
+        <input id="url" type="url" placeholder="https://mp.weixin.qq.com/s/..." required autocomplete="off">
+        <button id="clipBtn" type="submit">生成文档</button>
+      </form>
+      <div id="msg" class="msg" hidden></div>
+    </header>
+
+    <div class="search no-print">
+      <input id="q" type="search" placeholder="搜索标题或公众号…">
+    </div>
+    <div id="list" class="list"></div>
+  </section>
+
+  <section id="reader" hidden>
+    <nav class="bar no-print">
+      <button id="back" class="ghost">← 返回</button>
+      <span class="spacer"></span>
+      <button id="pdf" class="ghost">导出 PDF</button>
+      <a id="dl" class="btn ghost" href="#">下载 .md</a>
+    </nav>
+    <section id="books" class="books no-print">
+      <div class="books-head">
+        <strong>书单（可直接复制去 Z-Library 搜索）</strong>
+        <span class="spacer"></span>
+        <button id="ocr" class="ghost">识别图片中的书</button>
+        <button id="copyBooks" class="ghost">复制全部</button>
+      </div>
+      <textarea id="bookText" rows="6" placeholder="未识别到书籍，可点“识别图片中的书”，或直接编辑后复制"></textarea>
+    </section>
+    <article id="doc" class="doc"></article>
+  </section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
