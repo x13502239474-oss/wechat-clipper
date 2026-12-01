@@ -30,7 +30,8 @@ function extFrom(url, contentType) {
   return 'jpg';
 }
 
-async function scrape(url) {
+async function scrape(url, opts = {}) {
+  const serverless = opts.serverless ?? Boolean(process.env.VERCEL);
   if (typeof url !== 'string' || !url.includes('mp.weixin.qq.com')) {
     throw new Error('链接无效：仅支持 mp.weixin.qq.com 的公众号文章链接');
   }
@@ -62,7 +63,7 @@ async function scrape(url) {
     const imgs = pic.images.map((u) => `<p><img data-src="${u.replace(/"/g, '&quot;')}"></p>`).join('');
     content = paras + imgs;
     // 后续统一用 content 所属的文档处理
-    return finish(`<div id="js_content">${content}</div>`, { title: picTitle || $('meta[property="og:title"]').attr('content'), account: picAccount, html, url });
+    return finish(`<div id="js_content">${content}</div>`, { title: picTitle || $('meta[property="og:title"]').attr('content'), account: picAccount, html, url, serverless });
   }
 
   return finish($.html(content), {
@@ -70,6 +71,7 @@ async function scrape(url) {
     account: $('#js_name').text().trim() || '未知公众号',
     html,
     url,
+    serverless,
   });
 }
 
@@ -110,7 +112,7 @@ function parsePicturePage(html) {
   return { title: str('title'), account: str('nick_name'), desc, images };
 }
 
-async function finish(content, { title, account, html, url }) {
+async function finish(content, { title, account, html, url, serverless }) {
   const $ = cheerio.load(content);
   content = $('#js_content');
   title = title || '未命名文章';
@@ -128,8 +130,10 @@ async function finish(content, { title, account, html, url }) {
 
   const articleId = crypto.createHash('md5').update(url).digest('hex').slice(0, 10);
   const dir = path.join(IMAGES_DIR, articleId);
-  fs.rmSync(dir, { recursive: true, force: true });
-  fs.mkdirSync(dir, { recursive: true });
+  if (!serverless) {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.mkdirSync(dir, { recursive: true });
+  }
 
   const imgs = content.find('img').toArray();
   let count = 0;
@@ -143,6 +147,12 @@ async function finish(content, { title, account, html, url }) {
     if (src.startsWith('//')) src = 'https:' + src;
     if (!/^https?:/i.test(src)) {
       $img.remove();
+      continue;
+    }
+    if (serverless) {
+      count++;
+      $img.attr('src', `/api/img?u=${encodeURIComponent(src)}`);
+      $img.removeAttr('data-src');
       continue;
     }
     try {

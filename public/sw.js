@@ -1,4 +1,4 @@
-const CACHE = 'clipper-v1';
+const CACHE = 'clipper-v2';
 const SHELL = ['/', '/style.css', '/app.js', '/icon.svg', '/manifest.json'];
 
 self.addEventListener('install', (e) => {

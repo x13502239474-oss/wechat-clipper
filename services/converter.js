@@ -44,19 +44,13 @@ function safeName(s) {
   return (s || 'untitled').replace(/[\\/:*?"<>|\r\n\t]/g, '_').replace(/\s+/g, ' ').trim().slice(0, 80) || 'untitled';
 }
 
-function save(data) {
-  ensure();
+function buildMarkdown(data) {
   let body = td.turndown(data.html).replace(/\u00a0/g, ' ').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   const meta =
     `# ${data.title}\n\n` +
     `> 来源公众号：${data.account}  \n> 发布日期：${data.date}  \n> 原文链接：${data.url}\n\n---\n\n`;
   const file = `${safeName(data.title)}_${data.articleId}.md`;
-
-  const list = readIndex();
-  const old = list.find((a) => a.articleId === data.articleId);
-  if (old && old.file !== file) fs.rmSync(path.join(DOCS, old.file), { force: true });
-  fs.writeFileSync(path.join(DOCS, file), meta + body + '\n');
-
+  const markdown = meta + body + '\n';
   const record = {
     articleId: data.articleId,
     title: data.title,
@@ -67,6 +61,18 @@ function save(data) {
     file,
     createdAt: new Date().toISOString(),
   };
+  return { file, markdown, record };
+}
+
+function save(data) {
+  ensure();
+  const { file, markdown, record } = buildMarkdown(data);
+
+  const list = readIndex();
+  const old = list.find((a) => a.articleId === data.articleId);
+  if (old && old.file !== file) fs.rmSync(path.join(DOCS, old.file), { force: true });
+  fs.writeFileSync(path.join(DOCS, file), markdown);
+
   const next = [record, ...list.filter((a) => a.articleId !== data.articleId)];
   writeIndex(next);
   return record;
@@ -91,5 +97,5 @@ function update(id, patch) {
   return list[i];
 }
 
-module.exports = { save, remove, update, readIndex, DOCS };
+module.exports = { buildMarkdown, save, remove, update, readIndex, DOCS };
 

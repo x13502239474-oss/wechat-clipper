@@ -1,6 +1,10 @@
 const $ = (s) => document.querySelector(s);
 const home = $('#home'), reader = $('#reader');
+const STORE_KEY = 'wechat_clipper_articles_v1';
 let timer;
+let isServerless = false;
+let currentId;
+let currentArticle = null;
 
 function apiKeyHeaders() {
   const k = localStorage.getItem('apiKey');
@@ -18,6 +22,25 @@ async function api(url, opts = {}) {
 }
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+function localReadAll() {
+  try { return JSON.parse(localStorage.getItem(STORE_KEY) || '[]'); } catch { return []; }
+}
+function localWriteAll(list) {
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify(list));
+  } catch {
+    // 容量满时清理最早的条目
+    if (list.length > 1) localWriteAll(list.slice(0, -1));
+  }
+}
+function localUpsert(article) {
+  const list = localReadAll().filter((a) => a.articleId !== article.articleId);
+  localWriteAll([article, ...list]);
+}
+function localDelete(id) {
+  localWriteAll(localReadAll().filter((a) => a.articleId !== id));
+}
+
 function showMsg(text, err) {
   const m = $('#msg');
   m.hidden = !text;
@@ -26,8 +49,14 @@ function showMsg(text, err) {
 }
 
 async function loadList() {
-  const q = $('#q').value.trim();
-  const list = await api('/api/articles?q=' + encodeURIComponent(q));
+  const q = $('#q').value.trim().toLowerCase();
+  let list;
+  if (isServerless) {
+    list = localReadAll();
+    if (q) list = list.filter((a) => (a.title || '').toLowerCase().includes(q) || (a.account || '').toLowerCase().includes(q));
+  } else {
+    list = await api('/api/articles?q=' + encodeURIComponent(q));
+  }
   $('#list').innerHTML = list.length
     ? list.map((a) => `<div class="card" data-id="${a.articleId}">
         <h3>${esc(a.title)}</h3>
@@ -40,9 +69,10 @@ $('#clipForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const btn = $('#clipBtn');
   btn.disabled = true; btn.textContent = '抓取中…';
-  showMsg('正在抓取并本地化图片，请稍候…');
+  showMsg(isServerless ? '正在抓取文章并提取书单，请稍候…' : '正在抓取并本地化图片，请稍候…');
   try {
     const a = await api('/api/clip', { method: 'POST', headers: { 'Content-Type': 'application/json', ...apiKeyHeaders() }, body: JSON.stringify({ url: $('#url').value.trim() }) });
+    if (isServerless) localUpsert(a);
     showMsg('已生成：' + a.title);
     $('#url').value = '';
     loadList();
@@ -56,22 +86,44 @@ $('#list').addEventListener('click', async (e) => {
   const del = e.target.closest('[data-del]');
   if (del) {
     e.stopPropagation();
-    if (!confirm('确定删除这篇文章及其图片？')) return;
-    try { await api('/api/articles/' + del.dataset.del, { method: 'DELETE', headers: apiKeyHeaders() }); loadList(); }
-    catch (err) { showMsg(err.message, true); }
+    if (!confirm('确定删除这篇文章？')) return;
+    try {
+      if (isServerless) localDelete(del.dataset.del);
+      else await api('/api/articles/' + del.dataset.del, { method: 'DELETE', headers: apiKeyHeaders() });
+      loadList();
+    } catch (err) { showMsg(err.message, true); }
     return;
   }
   const card = e.target.closest('.card');
   if (card) location.hash = '#/read/' + card.dataset.id;
 });
 
+$('#dl').addEventListener('click', (e) => {
+  if (!isServerless || !currentArticle) return;
+  e.preventDefault();
+  const blob = new Blob([currentArticle.markdown || ''], { type: 'text/markdown;charset=utf-8' });
+  const u = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = u;
+  a.download = currentArticle.file || `${currentArticle.title || 'article'}.md`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(u), 1000);
+});
+
 async function route() {
   const m = location.hash.match(/^#\/read\/(\w+)/);
   if (!m) { reader.hidden = true; home.hidden = false; document.title = '公众号转文档'; loadList(); return; }
   try {
-    const a = await api('/api/articles/' + m[1]);
-    $('#doc').innerHTML = marked.parse(a.markdown);
-    $('#dl').href = '/api/articles/' + a.articleId + '?download=1';
+    let a;
+    if (isServerless) {
+      a = localReadAll().find((x) => x.articleId === m[1]);
+      if (!a) throw new Error('未在本地缓存中找到该文章');
+    } else {
+      a = await api('/api/articles/' + m[1]);
+    }
+    currentArticle = a;
+    $('#doc').innerHTML = marked.parse(a.markdown || '');
+    $('#dl').href = isServerless ? '#' : '/api/articles/' + a.articleId + '?download=1';
     currentId = a.articleId;
     $('#bookText').value = (a.books || []).join('\n');
     document.title = a.title;
@@ -81,7 +133,6 @@ async function route() {
 window.addEventListener('hashchange', route);
 $('#back').onclick = () => { location.hash = ''; };
 $('#pdf').onclick = () => window.print();
-let currentId;
 $('#copyBooks').onclick = async () => {
   const t = $('#bookText').value;
   try { await navigator.clipboard.writeText(t); } catch { $('#bookText').select(); document.execCommand('copy'); }
@@ -97,6 +148,14 @@ $('#ocr').onclick = async () => {
   } catch (err) { alert(err.message); }
   b.disabled = false; b.textContent = '识别图片中的书';
 };
-route();
+
+(async () => {
+  try {
+    const cfg = await api('/api/mode');
+    isServerless = Boolean(cfg.serverless);
+    if (isServerless) $('#ocr').hidden = true;
+  } catch {}
+  route();
+})();
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
